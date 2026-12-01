@@ -17,6 +17,10 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Waits for a second person's approval. npm's Trusted Publisher names this environment.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@weaviate/agents
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
