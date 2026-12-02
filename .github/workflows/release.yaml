@@ -41,17 +41,15 @@ jobs:
 
       - name: The tag points at the tested commit; a final release's commit is on main
         run: |
-          git fetch --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}"
-          sha=$(git rev-parse "refs/tags/${TAG}^{commit}")
-          test "$sha" = "$HEAD_SHA"
+          git ls-remote origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}" | cut -f1 | grep -qx "$HEAD_SHA"
           if [[ $TAG != *-* ]]; then
-            git merge-base --is-ancestor "$sha" origin/main
+            git merge-base --is-ancestor "$HEAD_SHA" origin/main
           fi
 
       - uses: actions/download-artifact@v8
         with:
           name: weaviate-agents-dist
-          path: dist
+          path: ${{ runner.temp }}/dist
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
@@ -65,7 +63,7 @@ jobs:
         # what it would publish, not the tag or the filename.
         run: |
           [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-pre"; exit 1; }
-          f="./dist/weaviate-agents-${TAG#v}.tgz"
+          f="$RUNNER_TEMP/dist/weaviate-agents-${TAG#v}.tgz"
           # npm would run a directory's scripts.
           [[ -f $f ]] || { echo "::error::$f is missing"; exit 1; }
           id=$(npm pack --dry-run --json --ignore-scripts "$f" | jq -r '.[0].id')
@@ -74,7 +72,7 @@ jobs:
       - name: Publish to npm
         # npm refuses a pre-release version unless it is given a dist-tag.
         run: |
-          f="./dist/weaviate-agents-${TAG#v}.tgz"
+          f="$RUNNER_TEMP/dist/weaviate-agents-${TAG#v}.tgz"
           if [[ $TAG == *-* ]]; then
             npm publish "$f" --tag next
           else
