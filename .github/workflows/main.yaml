@@ -1,8 +1,15 @@
+name: Tests
+
 on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -21,3 +28,26 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: pnpm run docs
+      # release.yaml deploys these docs.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weaviate-agents-docs
+          path: docs
+
+  build-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install
+      # release.yaml publishes this job's artifact.
+      - run: pnpm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weaviate-agents-dist
+          path: weaviate-agents-*.tgz
