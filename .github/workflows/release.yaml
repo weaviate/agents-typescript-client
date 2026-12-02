@@ -1,34 +1,103 @@
 ---
 name: Release
 
+# Runs from main, never from the tagged commit, so whoever pushes the tag
+# can't change these checks. npm's Trusted Publisher names this file.
 on:
-  push:
-    tags:
-      - "*"
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
 
-permissions:
-  contents: write # to push to gh-pages branch
-  id-token: write # to authenticate with OIDC when publishing to npm
-
-concurrency:
-  group: gh-pages-write
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   publish:
+    name: Publish Package
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/main.yaml' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Waits for a second person's approval. npm's Trusted Publisher names this environment.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@weaviate/agents
+    permissions:
+      contents: read
+      actions: read # download the package from the Tests run
+      id-token: write # Trusted Publishing
+    env:
+      # The pusher picks the tag name: pass it via env, never into the script.
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag points at the tested commit; a final release's commit is on main
+        run: |
+          git ls-remote origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}" | cut -f1 | grep -qx "$HEAD_SHA"
+          if [[ $TAG != *-* ]]; then
+            git merge-base --is-ancestor "$HEAD_SHA" origin/main
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: weaviate-agents-dist
+          path: ${{ runner.temp }}/dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: "https://registry.npmjs.org"
-      - uses: pnpm/action-setup@v4
+
+      - name: The package is @weaviate/agents at the tag's version
+        # Off main, the tagged commit's own main.yaml built this file, so ask npm
+        # what it would publish, not the tag or the filename.
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-pre"; exit 1; }
+          f="$RUNNER_TEMP/dist/weaviate-agents-${TAG#v}.tgz"
+          # npm would run a directory's scripts.
+          [[ -f $f ]] || { echo "::error::$f is missing"; exit 1; }
+          id=$(npm pack --dry-run --json --ignore-scripts "$f" | jq -r '.[0].id')
+          [[ $id == "@weaviate/agents@${TAG#v}" ]] || { echo "::error::$f is $id, tag is $TAG"; exit 1; }
+
+      - name: Publish to npm
+        # npm refuses a pre-release version unless it is given a dist-tag.
+        run: |
+          f="$RUNNER_TEMP/dist/weaviate-agents-${TAG#v}.tgz"
+          if [[ $TAG == *-* ]]; then
+            npm publish "$f" --tag next
+          else
+            npm publish "$f"
+          fi
+
+  docs:
+    name: Deploy Docs
+    needs: publish
+    # A pre-release does not replace the released docs.
+    if: ${{ !contains(github.event.workflow_run.head_branch, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push to gh-pages branch
+      actions: read # download the docs from the Tests run
+    concurrency:
+      group: gh-pages-write
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
         with:
-          version: 10
-      - run: pnpm install
-      - run: pnpm publish --no-git-checks
-      - run: pnpm run docs
+          name: weaviate-agents-docs
+          path: docs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
 
       - name: Deploy released docs to gh-pages root
         uses: peaceiris/actions-gh-pages@v4
@@ -36,4 +105,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./docs
           keep_files: true
-          commit_message: "Deploy released docs ${{ github.ref_name }}"
+          full_commit_message: "Deploy released docs ${{ github.event.workflow_run.head_branch }} ${{ github.event.workflow_run.head_sha }}"
