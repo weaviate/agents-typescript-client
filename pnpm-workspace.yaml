@@ -1,0 +1,10 @@
+# Skip unnecessary build scripts
+allowBuilds:
+  protobufjs: false
+  unrs-resolver: false
+
+# Min 7 day cooldown (in minutes)
+minimumReleaseAge: 10080
+
+# Packages exempt from minimumReleaseAge, e.g. to add an urgent security fix.
+minimumReleaseAgeExclude: []

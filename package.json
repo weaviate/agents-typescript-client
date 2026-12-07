@@ -4,6 +4,7 @@
   "description": "JS/TS client for Weaviate Agents",
   "exports": "./dist/index.js",
   "type": "module",
+  "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=20.0.0"
   },
