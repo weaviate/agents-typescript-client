@@ -57,6 +57,7 @@ jobs:
         with:
           node-version: 24
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
 
       - name: The package is @weaviate/agents at the tag's version
         # Off main, the tagged commit's own main.yaml built this file, so ask npm
